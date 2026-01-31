@@ -17,6 +17,10 @@ import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.bugtracking.mapper.EntityMapper;
+import com.bugtracking.util.PasswordManager;
+import com.bugtracking.validation.UserValidator;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -40,6 +44,15 @@ class DeveloperServiceTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private EntityMapper entityMapper;
+
+    @Mock
+    private PasswordManager passwordManager;
+
+    @Mock
+    private UserValidator userValidator;
 
     private DeveloperRequestDto requestDto;
     private DeveloperResponseDto responseDto;
@@ -67,12 +80,10 @@ class DeveloperServiceTest {
 
     @Test
     void testAddDeveloper_Success() throws BugTrackingException {
-        when(developerRepo.existsByDevName("devuser")).thenReturn(false);
-        when(developerRepo.existsByUserEmail("dev@example.com")).thenReturn(false);
-        when(mm.map(requestDto, Developer.class)).thenReturn(developer);
-        when(passwordEncoder.encode("password")).thenReturn("encodedPassword");
+        when(entityMapper.map(requestDto, Developer.class)).thenReturn(developer);
+        when(passwordManager.encode("password")).thenReturn("encodedPassword");
         when(developerRepo.save(developer)).thenReturn(developer);
-        when(mm.map(developer, DeveloperResponseDto.class)).thenReturn(responseDto);
+        when(entityMapper.map(developer, DeveloperResponseDto.class)).thenReturn(responseDto);
 
         DeveloperResponseDto result = developerService.addDeveloper(requestDto);
 
@@ -81,8 +92,9 @@ class DeveloperServiceTest {
     }
 
     @Test
-    void testAddDeveloper_UsernameExists() {
-        when(developerRepo.existsByDevName("devuser")).thenReturn(true);
+    void testAddDeveloper_UsernameExists() throws Exception {
+        doThrow(new BugTrackingException("Username already exists"))
+            .when(userValidator).validateDeveloperUsernameUnique("devuser");
 
         BugTrackingException ex = assertThrows(BugTrackingException.class, () ->
                 developerService.addDeveloper(requestDto));
@@ -91,9 +103,9 @@ class DeveloperServiceTest {
     }
 
     @Test
-    void testAddDeveloper_EmailExists() {
-        when(developerRepo.existsByDevName("devuser")).thenReturn(false);
-        when(developerRepo.existsByUserEmail("dev@example.com")).thenReturn(true);
+    void testAddDeveloper_EmailExists() throws Exception {
+        doThrow(new BugTrackingException("Email already exists"))
+            .when(userValidator).validateDeveloperEmailUnique("dev@example.com");
 
         BugTrackingException ex = assertThrows(BugTrackingException.class, () ->
                 developerService.addDeveloper(requestDto));
@@ -114,7 +126,7 @@ class DeveloperServiceTest {
     @Test
     void testGetDeveloperById_Success() throws BugTrackingException {
         when(developerRepo.findById(1)).thenReturn(Optional.of(developer));
-        when(mm.map(developer, DeveloperResponseDto.class)).thenReturn(responseDto);
+        when(entityMapper.map(developer, DeveloperResponseDto.class)).thenReturn(responseDto);
 
         DeveloperResponseDto result = developerService.getDeveloperById(1);
 
@@ -134,7 +146,7 @@ class DeveloperServiceTest {
     @Test
     void testGetAllDevelopers() {
         when(developerRepo.findAll()).thenReturn(List.of(developer));
-        when(mm.map(developer, DeveloperResponseDto.class)).thenReturn(responseDto);
+        when(entityMapper.map(developer, DeveloperResponseDto.class)).thenReturn(responseDto);
 
         List<DeveloperResponseDto> result = developerService.getAllDevelopers();
 
@@ -152,7 +164,7 @@ class DeveloperServiceTest {
         projectDto.setProjectName("BugTracker");
 
         when(developerRepo.findById(1)).thenReturn(Optional.of(developer));
-        when(mm.map(project, ProjectResponseDto.class)).thenReturn(projectDto);
+        when(entityMapper.map(project, ProjectResponseDto.class)).thenReturn(projectDto);
 
         List<ProjectResponseDto> result = developerService.getProjectByDevId(1);
 

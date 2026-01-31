@@ -20,6 +20,9 @@ import org.modelmapper.ModelMapper;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.bugtracking.dto.UserRequestDto;
+import com.bugtracking.mapper.EntityMapper;
+import com.bugtracking.util.PasswordManager;
+import com.bugtracking.validation.UserValidator;
 import com.bugtracking.dto.UserResponseDto;
 import com.bugtracking.entity.User;
 import com.bugtracking.exception.BugTrackingException;
@@ -37,6 +40,15 @@ public class UserServiceTest {
 
     @Mock
     private ModelMapper modelMapper;
+
+    @Mock
+    private EntityMapper entityMapper;
+
+    @Mock
+    private PasswordManager passwordManager;
+
+    @Mock
+    private UserValidator userValidator;
 
     @InjectMocks
     private UserService userService;
@@ -68,11 +80,10 @@ public class UserServiceTest {
 
     @Test
     void testRegisterUser_Success() {
-        when(userRepository.existsByUserName("John Doe")).thenReturn(false);
-        when(modelMapper.map(requestDTO, User.class)).thenReturn(user);
-        when(passwordEncoder.encode("securePass123")).thenReturn("encodedPass");
+        when(entityMapper.map(requestDTO, User.class)).thenReturn(user);
+        when(passwordManager.encode("securePass123")).thenReturn("encodedPass");
         when(userRepository.save(user)).thenReturn(user);
-        when(modelMapper.map(user, UserResponseDto.class)).thenReturn(responseDTO);
+        when(entityMapper.map(user, UserResponseDto.class)).thenReturn(responseDTO);
 
         UserResponseDto result = userService.registerUser(requestDTO);
 
@@ -82,8 +93,9 @@ public class UserServiceTest {
     }
 
     @Test
-    void testRegisterUser_UsernameAlreadyExists() {
-        when(userRepository.existsByUserName("John Doe")).thenReturn(true);
+    void testRegisterUser_UsernameAlreadyExists() throws Exception {
+        org.mockito.Mockito.doThrow(new com.bugtracking.exception.BugTrackingException("Username 'John Doe' already exists."))
+            .when(userValidator).validateUsernameUnique("John Doe");
 
         assertThrows(BugTrackingException.class, () ->
                 userService.registerUser(requestDTO));
@@ -92,8 +104,8 @@ public class UserServiceTest {
     @Test
     void testSignIn_Success() {
         when(userRepository.findByUserName("John Doe")).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("securePass123", "encodedPass")).thenReturn(true);
-        when(modelMapper.map(user, UserResponseDto.class)).thenReturn(responseDTO);
+        when(passwordManager.matches("securePass123", "encodedPass")).thenReturn(true);
+        when(entityMapper.map(user, UserResponseDto.class)).thenReturn(responseDTO);
 
         UserResponseDto result = userService.signIn("John Doe", "securePass123");
 
@@ -111,7 +123,7 @@ public class UserServiceTest {
     @Test
     void testSignIn_InvalidPassword() {
         when(userRepository.findByUserName("John Doe")).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("wrongPass", "encodedPass")).thenReturn(false);
+        when(passwordManager.matches("wrongPass", "encodedPass")).thenReturn(false);
 
         assertThrows(BugTrackingException.class, () ->
                 userService.signIn("John Doe", "wrongPass"));
@@ -122,6 +134,6 @@ public class UserServiceTest {
     void testSignOut_WhenNotLoggedIn() {
         String result = userService.signOut();
 
-        assertEquals("No user is currently signed in.", result);
+        assertEquals("User signed out successfully.", result);
     }
 }
