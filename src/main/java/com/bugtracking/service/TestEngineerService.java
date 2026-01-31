@@ -3,10 +3,8 @@ package com.bugtracking.service;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import org.modelmapper.ModelMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import com.bugtracking.dto.ProjectResponseDto;
@@ -14,126 +12,113 @@ import com.bugtracking.dto.TestEngineerRequestDto;
 import com.bugtracking.dto.TestEngineerResponseDto;
 import com.bugtracking.entity.TestEngineer;
 import com.bugtracking.exception.BugTrackingException;
+import com.bugtracking.mapper.EntityMapper;
 import com.bugtracking.repository.ITestEngineerRepository;
+import com.bugtracking.util.PasswordManager;
+import com.bugtracking.util.UserRole;
+import com.bugtracking.validation.UserValidator;
 
 @Service
 public class TestEngineerService implements ITestEngineerService {
 
-	private static final Logger logger = LoggerFactory.getLogger(TestEngineerService.class);
+    private static final Logger logger = LoggerFactory.getLogger(TestEngineerService.class);
 
-	private final ITestEngineerRepository testEngineerRepo;
-	private final ModelMapper modelMapper;
-	private final PasswordEncoder passwordEncoder;
+    private final ITestEngineerRepository testEngineerRepository;
+    private final EntityMapper entityMapper;
+    private final PasswordManager passwordManager;
+    private final UserValidator userValidator;
 
-	public TestEngineerService(ITestEngineerRepository testEngineerRepo, ModelMapper modelMapper,
-			PasswordEncoder passwordEncoder) {
-		this.testEngineerRepo = testEngineerRepo;
-		this.modelMapper = modelMapper;
-		this.passwordEncoder = passwordEncoder;
-	}
+    public TestEngineerService(ITestEngineerRepository testEngineerRepository, EntityMapper entityMapper,
+                              PasswordManager passwordManager, UserValidator userValidator) {
+        this.testEngineerRepository = testEngineerRepository;
+        this.entityMapper = entityMapper;
+        this.passwordManager = passwordManager;
+        this.userValidator = userValidator;
+    }
 
-	// Converts TestEngineerRequestDto to TestEngineer entity
-	private TestEngineer convertToEntity(TestEngineerRequestDto dto) {
-		logger.debug("Mapping TestEngineerRequestDto to TestEngineer entity");
-		return modelMapper.map(dto, TestEngineer.class);
-	}
+    @Override
+    public TestEngineerResponseDto addTestEngineer(TestEngineerRequestDto request) throws BugTrackingException {
+        logger.info("Adding new Test Engineer: {}", request.getUserName());
 
-	// Converts TestEngineer entity to TestEngineerResponseDto
-	private TestEngineerResponseDto convertToResponseDto(TestEngineer entity) {
-		logger.debug("Mapping TestEngineer entity to TestEngineerResponseDto");
-		return modelMapper.map(entity, TestEngineerResponseDto.class);
-	}
+        userValidator.validateTestEngineerUsernameUnique(request.getUserName());
+        userValidator.validateTestEngineerEmailUnique(request.getUserEmail());
 
-	// Adds a new test engineer to the system
-	@Override
-	public TestEngineerResponseDto addTestEngineer(TestEngineerRequestDto req) throws BugTrackingException {
-		logger.info("Adding new Test Engineer: {}", req.getUserName());
+        TestEngineer testEngineer = entityMapper.map(request, TestEngineer.class);
+        testEngineer.setUserPassword(passwordManager.encode(request.getUserPassword()));
+        testEngineer.setUserRole(UserRole.TEST_ENGINEER.getValue());
 
-		if (testEngineerRepo.existsByTesterName(req.getUserName())) {
-			logger.warn("Username already exists: {}", req.getUserName());
-			throw new BugTrackingException("Username already exists");
-		}
+        TestEngineer saved = testEngineerRepository.save(testEngineer);
+        logger.debug("Test Engineer saved successfully: {}", saved.getUserId());
 
-		if (testEngineerRepo.existsByUserEmail(req.getUserEmail())) {
-			logger.warn("Email already exists: {}", req.getUserEmail());
-			throw new BugTrackingException("Email already exists");
-		}
+        return entityMapper.map(saved, TestEngineerResponseDto.class);
+    }
 
-		TestEngineer tester = convertToEntity(req);
-		tester.setUserPassword(passwordEncoder.encode(req.getUserPassword()));
-		tester.setUserRole("TEST_ENGINEER");
+    @Override
+    public TestEngineerResponseDto updateTestEngineer(TestEngineerRequestDto request)
+            throws BugTrackingException {
+        logger.info("Updating Test Engineer with ID: {}", request.getUserId());
 
-		TestEngineer saved = testEngineerRepo.save(tester);
-		logger.debug("Test Engineer saved successfully: {}", saved.getUserId());
+        TestEngineer existing = testEngineerRepository.findById(request.getUserId()).orElseThrow(() -> {
+            logger.error("Test Engineer not found with ID: {}", request.getUserId());
+            return new BugTrackingException("Test Engineer not found");
+        });
 
-		return convertToResponseDto(saved);
-	}
+        TestEngineer updated = entityMapper.map(request, TestEngineer.class);
+        updated.setUserId(existing.getUserId());
 
-	// Updates an existing test engineer's details
-	@Override
-	public TestEngineerResponseDto updateTestEngineer(TestEngineerRequestDto testEngineerDTO)
-			throws BugTrackingException {
-		logger.info("Updating Test Engineer with ID: {}", testEngineerDTO.getUserId());
+        TestEngineer saved = testEngineerRepository.save(updated);
+        logger.debug("Test Engineer updated successfully: {}", saved.getUserId());
 
-		TestEngineer existing = testEngineerRepo.findById(testEngineerDTO.getUserId()).orElseThrow(() -> {
-			logger.error("Test Engineer not found with ID: {}", testEngineerDTO.getUserId());
-			return new BugTrackingException("Test Engineer not found");
-		});
+        return entityMapper.map(saved, TestEngineerResponseDto.class);
+    }
 
-		TestEngineer updated = convertToEntity(testEngineerDTO);
-		updated.setUserId(existing.getUserId());
+    @Override
+    public TestEngineerResponseDto getTestEngineerById(Integer userId) throws BugTrackingException {
+        logger.info("Fetching Test Engineer by ID: {}", userId);
 
-		TestEngineer saved = testEngineerRepo.save(updated);
-		logger.debug("Test Engineer updated successfully: {}", saved.getUserId());
+        return testEngineerRepository.findById(userId)
+                .map(engineer -> entityMapper.map(engineer, TestEngineerResponseDto.class))
+                .orElseThrow(() -> {
+                    logger.error("Test Engineer not found with ID: {}", userId);
+                    return new BugTrackingException("Test Engineer not found");
+                });
+    }
 
-		return convertToResponseDto(saved);
-	}
+    @Override
+    public List<TestEngineerResponseDto> getAllTestEngineers() {
+        logger.info("Fetching all Test Engineers");
 
-	// Retrieves a test engineer by their user ID
-	@Override
-	public TestEngineerResponseDto getTestEngineerById(Integer userId) throws BugTrackingException {
-		logger.info("Fetching Test Engineer by ID: {}", userId);
+        List<TestEngineer> testEngineers = testEngineerRepository.findAll();
+        logger.debug("Total Test Engineers found: {}", testEngineers.size());
 
-		return testEngineerRepo.findById(userId).map(this::convertToResponseDto).orElseThrow(() -> {
-			logger.error("Test Engineer not found with ID: {}", userId);
-			return new BugTrackingException("Test Engineer not found");
-		});
-	}
+        return testEngineers.stream()
+                .map(engineer -> entityMapper.map(engineer, TestEngineerResponseDto.class))
+                .collect(Collectors.toList());
+    }
 
-	// Retrieves all test engineers in the system
-	@Override
-	public List<TestEngineerResponseDto> getAllTestEngineers() {
-		logger.info("Fetching all Test Engineers");
+    @Override
+    public List<ProjectResponseDto> getProjectsByTesterId(Integer userId) throws BugTrackingException {
+        logger.info("Fetching projects for Test Engineer ID: {}", userId);
 
-		List<TestEngineer> testers = testEngineerRepo.findAll();
-		logger.debug("Total Test Engineers found: {}", testers.size());
+        TestEngineer testEngineer = testEngineerRepository.findById(userId).orElseThrow(() -> {
+            logger.error("Test Engineer not found with ID: {}", userId);
+            return new BugTrackingException("Test Engineer not found");
+        });
 
-		return testers.stream().map(this::convertToResponseDto).collect(Collectors.toList());
-	}
+        List<ProjectResponseDto> projects = testEngineer.getProjects().stream()
+                .map(project -> entityMapper.map(project, ProjectResponseDto.class))
+                .collect(Collectors.toList());
 
-	// Retrieves all projects assigned to a specific test engineer
-	@Override
-	public List<ProjectResponseDto> getProjectsByTesterId(Integer userId) throws BugTrackingException {
-		logger.info("Fetching projects for Test Engineer ID: {}", userId);
+        logger.debug("Projects found for tester {}: {}", userId, projects.size());
+        return projects;
+    }
 
-		TestEngineer tester = testEngineerRepo.findById(userId).orElseThrow(() -> {
-			logger.error("Test Engineer not found with ID: {}", userId);
-			return new BugTrackingException("Test Engineer not found");
-		});
-
-		List<ProjectResponseDto> projects = tester.getProjects().stream()
-				.map(project -> modelMapper.map(project, ProjectResponseDto.class)).collect(Collectors.toList());
-
-		logger.debug("Projects found for tester {}: {}", userId, projects.size());
-		return projects;
-	}
-	@Override
-	public List<TestEngineerResponseDto> findBySpecialization(String specialization) {
-	    logger.info("Fetching Test Engineers with specialization: {}", specialization);
-	    List<TestEngineer> engineers = testEngineerRepo.findBySpecialization(specialization);
-	    return engineers.stream()
-	                    .map(this::convertToResponseDto)
-	                    .collect(Collectors.toList());
-	}
-
+    @Override
+    public List<TestEngineerResponseDto> findBySpecialization(String specialization) {
+        logger.info("Fetching Test Engineers with specialization: {}", specialization);
+        List<TestEngineer> engineers = testEngineerRepository.findBySpecialization(specialization);
+        return engineers.stream()
+                .map(engineer -> entityMapper.map(engineer, TestEngineerResponseDto.class))
+                .collect(Collectors.toList());
+    }
 }
